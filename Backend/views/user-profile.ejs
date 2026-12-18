@@ -1,0 +1,24 @@
+<% const safeProfile = profile || {}; %>
+<% const safePosts = Array.isArray(posts) ? posts : []; %>
+
+<h1><%= safeProfile.fullname || 'User Profile' %></h1>
+
+<p>Username: <%= safeProfile.username || 'N/A' %></p>
+<p>Bio: <%= safeProfile.bio || 'No bio yet.' %></p>
+<p>Topic: <%= safeProfile.topic || 'General' %></p>
+<% if (safeProfile.website) { %><p>Website: <%= safeProfile.website %></p><% } %>
+<% if (safeProfile.twitter) { %><p>Twitter: <%= safeProfile.twitter %></p><% } %>
+
+<hr>
+
+<h2>Posts</h2>
+
+<% if (safePosts.length === 0) { %>
+  <p>No published posts.</p>
+<% } %>
+
+<% safePosts.forEach(post => { %>
+  <p><a href="/posts/<%= post._id %>"><%= post.title %></a></p>
+<% }) %>
+
+<a href="/">Back to Home</a>

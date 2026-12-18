@@ -1,0 +1,32 @@
+<% const safePosts = Array.isArray(posts) ? posts : []; %>
+
+<h1>Dashboard</h1>
+
+<p>Welcome, <%= user && user.fullname ? user.fullname : 'there' %></p>
+<a href="/profile/edit">Edit Profile</a> | <a href="/logout">Logout</a>
+
+<p>Published: <%= publishedCount || 0 %> | Drafts: <%= draftCount || 0 %></p>
+
+<a href="/dashboard?filter=all">All</a> |
+<a href="/dashboard?filter=published">Published</a> |
+<a href="/dashboard?filter=drafts">Drafts</a>
+
+<br>
+<a href="/posts/create">New Post</a>
+
+<hr>
+
+<% if (safePosts.length === 0) { %>
+  <p>No posts found.</p>
+<% } %>
+
+<% safePosts.forEach(post => { %>
+  <div>
+    <p><%= post.title %> (<%= post.status %>)</p>
+    <a href="/posts/<%= post._id %>">View</a> |
+    <a href="/posts/<%= post._id %>/edit">Edit</a>
+    <form action="/posts/<%= post._id %>/delete" method="POST">
+      <button type="submit">Delete</button>
+    </form>
+  </div>
+<% }) %>

@@ -1,0 +1,47 @@
+<% const safeUser = user || {}; %>
+
+<h1>Edit Profile</h1>
+
+<% if (error) { %>
+  <p>ERROR: <%= error %></p>
+<% } %>
+<% if (success) { %>
+  <p>SUCCESS: <%= success %></p>
+<% } %>
+
+<h2>Profile Info</h2>
+<form action="/profile/edit" method="POST" enctype="multipart/form-data">
+  <input type="text" name="fullname" value="<%= safeUser.fullname || '' %>"><br>
+  <input type="text" name="username" value="<%= safeUser.username || '' %>"><br>
+  <textarea name="bio"><%= safeUser.bio || '' %></textarea><br>
+  <input type="text" name="topic" value="<%= safeUser.topic || '' %>"><br>
+  <input type="text" name="website" value="<%= safeUser.website || '' %>"><br>
+  <input type="text" name="twitter" value="<%= safeUser.twitter || '' %>"><br>
+  <input type="file" name="avatar"><br>
+  <button type="submit">Save Profile</button>
+</form>
+
+<h2>Account Settings</h2>
+<form action="/profile/edit/account" method="POST">
+  <input type="email" name="email" value="<%= safeUser.email || '' %>"><br>
+  <label><input type="checkbox" name="notif_comments" <%= safeUser.notif_comments ? 'checked' : '' %>> Comment notifications</label><br>
+  <label><input type="checkbox" name="notif_follows" <%= safeUser.notif_follows ? 'checked' : '' %>> Follow notifications</label><br>
+  <label><input type="checkbox" name="notif_digest" <%= safeUser.notif_digest ? 'checked' : '' %>> Digest emails</label><br>
+  <button type="submit">Save Account</button>
+</form>
+
+<h2>Change Password</h2>
+<form action="/profile/edit/password" method="POST">
+  <input type="password" name="currentPassword" placeholder="Current Password"><br>
+  <input type="password" name="newPassword" placeholder="New Password"><br>
+  <input type="password" name="confirmNewPassword" placeholder="Confirm New Password"><br>
+  <button type="submit">Change Password</button>
+</form>
+
+<h2>Delete Account</h2>
+<form action="/profile/delete" method="POST">
+  <input type="email" name="confirmEmail" placeholder="Type your email to confirm"><br>
+  <button type="submit">Delete My Account</button>
+</form>
+
+<a href="/dashboard">Back to Dashboard</a>

@@ -1,0 +1,27 @@
+<% const safePost = post || null; %>
+
+<h1><%= safePost ? 'Edit Post' : 'Create Post' %></h1>
+
+<% if (error) { %>
+  <p>ERROR: <%= error %></p>
+<% } %>
+<% if (success) { %>
+  <p>SUCCESS: <%= success %></p>
+<% } %>
+
+<form action="<%= safePost ? '/posts/' + safePost._id + '/edit' : '/posts/create' %>" method="POST" enctype="multipart/form-data">
+  <input type="text" name="title" placeholder="Title" value="<%= safePost ? safePost.title : '' %>"><br>
+  <textarea name="content" placeholder="Content"><%= safePost ? safePost.content : '' %></textarea><br>
+  <input type="text" name="category" placeholder="Category" value="<%= safePost ? safePost.category : '' %>"><br>
+  <input type="text" name="tags" placeholder="Tags (comma separated)" value="<%= safePost && Array.isArray(safePost.tags) ? safePost.tags.join(',') : '' %>"><br>
+
+  <select name="status">
+    <option value="published" <%= safePost && safePost.status === 'published' ? 'selected' : '' %>>Published</option>
+    <option value="draft" <%= safePost && safePost.status === 'draft' ? 'selected' : '' %>>Draft</option>
+  </select><br>
+
+  <input type="file" name="coverImage"><br>
+  <button type="submit"><%= safePost ? 'Update' : 'Create' %></button>
+</form>
+
+<a href="/dashboard">Back to Dashboard</a>

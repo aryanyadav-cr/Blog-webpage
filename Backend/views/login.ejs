@@ -1,0 +1,18 @@
+<% const safeFormData = formData || {}; %>
+
+<h1>Login</h1>
+
+<% if (error) { %>
+  <p>ERROR: <%= error %></p>
+<% } %>
+<% if (success) { %>
+  <p>SUCCESS: <%= success %></p>
+<% } %>
+
+<form action="/login" method="POST">
+  <input type="email" name="email" placeholder="Email" value="<%= safeFormData.email || '' %>"><br>
+  <input type="password" name="password" placeholder="Password"><br>
+  <button type="submit">Login</button>
+</form>
+
+<a href="/signup">Signup</a>

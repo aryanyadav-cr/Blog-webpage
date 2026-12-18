@@ -1,0 +1,23 @@
+<% const safePosts = Array.isArray(posts) ? posts : []; %>
+
+<h1>Blog</h1>
+
+<% if (user) { %>
+  <p>Logged in as <%= user.fullname %></p>
+  <a href="/dashboard">Dashboard</a> | <a href="/logout">Logout</a>
+<% } else { %>
+  <a href="/login">Login</a> | <a href="/signup">Signup</a>
+<% } %>
+
+<hr>
+
+<% if (safePosts.length === 0) { %>
+  <p>No posts yet.</p>
+<% } %>
+
+<% safePosts.forEach(post => { %>
+  <div>
+    <p><a href="/posts/<%= post._id %>"><%= post.title %></a></p>
+    <p>By <%= post.authorName || 'Unknown author' %> | <%= post.category || 'General' %></p>
+  </div>
+<% }) %>

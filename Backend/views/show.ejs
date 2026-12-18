@@ -1,0 +1,18 @@
+<% const safePost = post || { title: '', category: 'General', tags: [], coverImage: '', author: {} }; %>
+
+<h1><%= safePost.title %></h1>
+
+<p>By <a href="/user/<%= safePost.author && safePost.author._id ? safePost.author._id : '' %>"><%= safePost.author && safePost.author.fullname ? safePost.author.fullname : 'Unknown author' %></a></p>
+<p>Category: <%= safePost.category || 'General' %> | Tags: <%= Array.isArray(safePost.tags) ? safePost.tags.join(', ') : '' %></p>
+
+<% if (safePost.coverImage) { %>
+  <img src="<%= safePost.coverImage %>" width="300"><br>
+<% } %>
+
+<p><%= safePost.content %></p>
+
+<% if (user) { %>
+  <a href="/dashboard">Back to Dashboard</a>
+<% } else { %>
+  <a href="/">Back to Home</a>
+<% } %>
