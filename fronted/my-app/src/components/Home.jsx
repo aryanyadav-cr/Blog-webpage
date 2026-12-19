@@ -1,50 +1,69 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FaSearch, FaTimes } from "react-icons/fa";
 import Card from "./Card.jsx";
 import Nav from "./Nav.jsx";
-import { BLOG_POSTS } from "../data/posts.js";
+import { postsApi } from "../api.js";
+import { useAuth } from "../context/AuthContext.jsx";
 
 export default function Home() {
+  const { user } = useAuth();
+  const [posts, setPosts] = useState([]);
+  const [categories, setCategories] = useState([{ name: "All", count: 0 }]);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  const categories = useMemo(() => {
-    const counts = BLOG_POSTS.reduce((acc, post) => {
-      acc[post.category] = (acc[post.category] || 0) + 1;
-      return acc;
-    }, {});
-    return [
-      { name: "All", count: BLOG_POSTS.length },
-      ...Object.entries(counts).map(([name, count]) => ({ name, count })),
-    ];
-  }, []);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchQuery.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-  const filteredPosts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return BLOG_POSTS.filter((post) => {
-      const matchesCategory =
-        selectedCategory === "All" || post.category === selectedCategory;
-      const matchesSearch =
-        !q ||
-        post.title.toLowerCase().includes(q) ||
-        post.description.toLowerCase().includes(q) ||
-        post.author.toLowerCase().includes(q) ||
-        post.category.toLowerCase().includes(q);
-      return matchesCategory && matchesSearch;
-    });
-  }, [selectedCategory, searchQuery]);
+  const fetchPosts = useCallback(
+    async (signal) => {
+      setLoading(true);
+      setError("");
+      try {
+        const data = await postsApi.list(
+          {
+            category: selectedCategory === "All" ? undefined : selectedCategory,
+            q: debouncedQuery || undefined,
+          },
+          { signal }
+        );
+        setPosts(Array.isArray(data?.posts) ? data.posts : []);
+        setCategories(
+          Array.isArray(data?.categories) && data.categories.length > 0
+            ? data.categories
+            : [{ name: "All", count: 0 }]
+        );
+      } catch (err) {
+        if (err.name === "AbortError") return;
+        setError(err.message || "Could not load stories.");
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [selectedCategory, debouncedQuery]
+  );
 
-  const showLead =
-    selectedCategory === "All" &&
-    !searchQuery.trim() &&
-    filteredPosts.length > 0;
-  const leadPost = showLead
-    ? filteredPosts.find((post) => post.featured) || filteredPosts[0]
-    : null;
-  const listPosts = leadPost
-    ? filteredPosts.filter((post) => post.id !== leadPost.id)
-    : filteredPosts;
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchPosts(controller.signal);
+    return () => controller.abort();
+  }, [fetchPosts]);
+
+  const isFiltered = selectedCategory !== "All" || Boolean(debouncedQuery);
+  const showLead = !isFiltered && posts.length > 0;
+  const leadPost = showLead ? posts[0] : null;
+  const listPosts = leadPost ? posts.slice(1) : posts;
+  const totalPublished = categories.find((c) => c.name === "All")?.count || 0;
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FAF8F4] text-[#191918]">
@@ -118,24 +137,64 @@ export default function Home() {
         <div className="grid grid-cols-1 gap-12 lg:grid-cols-12">
           {/* Primary Column */}
           <div className="lg:col-span-8">
-            {filteredPosts.length === 0 ? (
-              <div className="border border-[#E3DFD7] bg-[#F5F2EB] px-6 py-12 text-center">
-                <p className="font-serif text-2xl text-[#191918]">
-                  No stories match that filter.
+            {loading ? (
+              <div className="space-y-6">
+                <div className="aspect-[16/9] w-full animate-pulse rounded-sm bg-[#EAE6DD]" />
+                <div className="h-6 w-1/3 animate-pulse rounded bg-[#EAE6DD]" />
+                <div className="h-10 w-3/4 animate-pulse rounded bg-[#EAE6DD]" />
+                <div className="h-4 w-2/3 animate-pulse rounded bg-[#EAE6DD]" />
+              </div>
+            ) : error ? (
+              <div className="border border-[#E3DFD7] bg-[#F8EFEF] px-6 py-10 text-center">
+                <p className="font-serif text-2xl text-[#9E2A2B]">
+                  Unable to load stories.
                 </p>
-                <p className="mt-1 text-sm text-[#6B675E]">
-                  Clear your search query or return to all sections.
-                </p>
+                <p className="mt-1 text-sm text-[#6B675E]">{error}</p>
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedCategory("All");
-                    setSearchQuery("");
-                  }}
+                  onClick={() => fetchPosts()}
                   className="mt-4 rounded-md border border-[#D5D0C5] bg-white px-4 py-1.5 text-sm font-medium text-[#191918] transition-colors hover:bg-[#FAF8F4]"
                 >
-                  Show all stories
+                  Try again
                 </button>
+              </div>
+            ) : posts.length === 0 ? (
+              <div className="border border-[#E3DFD7] bg-[#F5F2EB] px-6 py-12 text-center">
+                {totalPublished === 0 && !isFiltered ? (
+                  <>
+                    <p className="font-serif text-2xl text-[#191918]">
+                      No stories published yet.
+                    </p>
+                    <p className="mt-1 text-sm text-[#6B675E]">
+                      Open the editor to write and publish the first piece.
+                    </p>
+                    <Link
+                      to="/write"
+                      className="mt-4 inline-block rounded-md bg-[#1C3D5A] px-4 py-2 text-sm font-medium text-[#FAF8F4] transition-colors hover:bg-[#152E45]"
+                    >
+                      Write a story
+                    </Link>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-serif text-2xl text-[#191918]">
+                      No stories match that filter.
+                    </p>
+                    <p className="mt-1 text-sm text-[#6B675E]">
+                      Clear your search query or return to all sections.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory("All");
+                        setSearchQuery("");
+                      }}
+                      className="mt-4 rounded-md border border-[#D5D0C5] bg-white px-4 py-1.5 text-sm font-medium text-[#191918] transition-colors hover:bg-[#FAF8F4]"
+                    >
+                      Show all stories
+                    </button>
+                  </>
+                )}
               </div>
             ) : (
               <div>
@@ -187,24 +246,34 @@ export default function Home() {
               <h2 className="border-b border-[#191918] pb-2 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-[#191918]">
                 Topics
               </h2>
-              <ul className="mt-2 divide-y divide-[#E3DFD7]">
-                {categories
-                  .filter((c) => c.name !== "All")
-                  .map((cat) => (
-                    <li key={cat.name}>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedCategory(cat.name)}
-                        className="flex w-full items-center justify-between py-2.5 text-sm text-[#52504A] transition-colors hover:text-[#1C3D5A]"
-                      >
-                        <span>{cat.name}</span>
-                        <span className="font-mono text-xs text-[#8A857C]">
-                          {cat.count}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-              </ul>
+              {categories.filter((c) => c.name !== "All").length === 0 ? (
+                <p className="mt-3 text-xs text-[#7A766E]">
+                  Topics appear here as stories are published.
+                </p>
+              ) : (
+                <ul className="mt-2 divide-y divide-[#E3DFD7]">
+                  {categories
+                    .filter((c) => c.name !== "All")
+                    .map((cat) => (
+                      <li key={cat.name}>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCategory(cat.name)}
+                          className={`flex w-full items-center justify-between py-2.5 text-sm transition-colors hover:text-[#1C3D5A] ${
+                            selectedCategory === cat.name
+                              ? "font-medium text-[#1C3D5A]"
+                              : "text-[#52504A]"
+                          }`}
+                        >
+                          <span>{cat.name}</span>
+                          <span className="font-mono text-xs text-[#8A857C]">
+                            {cat.count}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              )}
             </section>
           </aside>
         </div>
@@ -229,9 +298,15 @@ export default function Home() {
             <Link to="/dashboard" className="hover:text-[#191918]">
               Dashboard
             </Link>
-            <Link to="/login" className="hover:text-[#191918]">
-              Sign in
-            </Link>
+            {user ? (
+              <Link to="/profile/edit" className="hover:text-[#191918]">
+                Profile
+              </Link>
+            ) : (
+              <Link to="/login" className="hover:text-[#191918]">
+                Sign in
+              </Link>
+            )}
           </div>
         </div>
       </footer>

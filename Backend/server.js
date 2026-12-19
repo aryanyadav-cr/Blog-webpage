@@ -13,22 +13,52 @@ const { isLoggedIn, optionalAuth } = require("./middleware/auth");
 const authRoutes = require("./routes/auth.js");
 const postRoutes = require("./routes/posts.js");
 const profileRoutes = require("./routes/profie.js");
+const apiRoutes = require("./routes/api.js");
 
-// Middleware
-app.use(cors());
+// ---------- CORS ----------
+// Origins allowed to call this API (React dev server + preview + production domain)
+const allowedOrigins = [
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:4173",
+  "http://127.0.0.1:4173",
+  process.env.FRONTEND_URL, // e.g. https://your-frontend-domain.com
+].filter(Boolean);
+
+const corsOptions = {
+  origin: (origin, callback) => {
+    // allow requests with no origin (Postman, curl, server-to-server)
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    const err = new Error("Not allowed by CORS: " + origin);
+    err.status = 403;
+    return callback(err);
+  },
+  credentials: true, // required so the browser can send/receive the "token" cookie
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+};
+
+// Note: Express 5 rejects bare "*" in app.options("*", ...); cors() middleware already handles preflight OPTIONS.
+app.use(cors(corsOptions));
+
+// ---------- Middleware ----------
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, "public")));
 
-// View Engine Setup
+// ---------- View Engine Setup ----------
 app.set("view engine", "ejs");
 app.set("views", path.join(__dirname, "views"));
 
-// Home Page
+// ---------- Home Page ----------
 app.get("/", optionalAuth, async (req, res) => {
   try {
-    const posts = await Post.find({ status: "published" }).sort({ createdAt: -1 }).limit(20);
+    const posts = await Post.find({ status: "published" })
+      .sort({ createdAt: -1 })
+      .limit(20);
     res.render("blog", { user: req.user || null, posts });
   } catch (err) {
     console.error(err);
@@ -36,7 +66,7 @@ app.get("/", optionalAuth, async (req, res) => {
   }
 });
 
-// Dashboard
+// ---------- Dashboard ----------
 app.get("/dashboard", isLoggedIn, async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
@@ -53,15 +83,21 @@ app.get("/dashboard", isLoggedIn, async (req, res) => {
     if (filter === "drafts") query.status = "draft";
 
     const posts = await Post.find(query).sort({ createdAt: -1 });
-    const publishedCount = await Post.countDocuments({ author: req.user.id, status: "published" });
-    const draftCount = await Post.countDocuments({ author: req.user.id, status: "draft" });
+    const publishedCount = await Post.countDocuments({
+      author: req.user.id,
+      status: "published",
+    });
+    const draftCount = await Post.countDocuments({
+      author: req.user.id,
+      status: "draft",
+    });
 
     res.render("dashboard", {
       user,
       posts,
       publishedCount,
       draftCount,
-      filter
+      filter,
     });
   } catch (err) {
     console.error(err);
@@ -70,12 +106,12 @@ app.get("/dashboard", isLoggedIn, async (req, res) => {
       posts: [],
       publishedCount: 0,
       draftCount: 0,
-      filter: "all"
+      filter: "all",
     });
   }
 });
 
-// User Profile Page
+// ---------- User Profile Page ----------
 app.get("/user/:id", async (req, res) => {
   try {
     const profile = await User.findById(req.params.id);
@@ -84,33 +120,52 @@ app.get("/user/:id", async (req, res) => {
       return res.status(404).send("User not found.");
     }
 
-    const posts = await Post.find({ author: profile._id, status: "published" }).sort({ createdAt: -1 });
+    const posts = await Post.find({
+      author: profile._id,
+      status: "published",
+    }).sort({ createdAt: -1 });
 
-    res.render("user-profile", {
-      profile,
-      posts
-    });
+    res.render("user-profile", { profile, posts });
   } catch (err) {
     console.error(err);
-    res.render("user-profile", {
-      profile: null,
-      posts: []
-    });
+    res.render("user-profile", { profile: null, posts: [] });
   }
 });
 
+// ---------- JSON API Routes ----------
+app.use("/api", apiRoutes);
+
+// ---------- Legacy EJS Routes ----------
 app.use(authRoutes);
 app.use(postRoutes);
 app.use(profileRoutes);
 
+// ---------- API 404 Handler ----------
+app.use("/api", (req, res) => {
+  res.status(404).json({ error: `API endpoint not found: ${req.method} ${req.originalUrl}` });
+});
+
+// ---------- Error Handler ----------
+app.use((err, req, res, next) => {
+  console.error("Server error:", err);
+  if (req.originalUrl.startsWith("/api")) {
+    if (err.code === "LIMIT_FILE_SIZE") {
+      return res.status(400).json({ error: "Image must be 5 MB or smaller." });
+    }
+    const status = err.status || (err.name === "CastError" ? 400 : 500);
+    return res.status(status).json({ error: err.message || "Internal server error." });
+  }
+  return next(err);
+});
+
+// ---------- Database ----------
 connectDB().catch((err) => {
   console.log("MongoDB connection warning:", err.message);
 });
 
-// Port
+// ---------- Start Server ----------
 const PORT = process.env.PORT || 5000;
 
-// Start Server
 app.listen(PORT, () => {
   console.log(`Server is running on http://localhost:${PORT}`);
 });

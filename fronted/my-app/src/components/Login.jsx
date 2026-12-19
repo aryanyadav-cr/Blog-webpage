@@ -1,21 +1,50 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { FaArrowLeft, FaEye, FaEyeSlash, FaFacebook } from "react-icons/fa";
 import { FaXTwitter } from "react-icons/fa6";
 import { FcGoogle } from "react-icons/fc";
+import { useAuth } from "../context/AuthContext.jsx";
 
 export default function Login() {
+  const { user, loading, login } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [notice, setNotice] = useState("");
+  const [feedback, setFeedback] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
-  const handleSubmit = (e) => {
+  const redirectTo = location.state?.from?.pathname || "/dashboard";
+
+  if (!loading && user && !submitting) {
+    return <Navigate to={redirectTo} replace />;
+  }
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!email.trim() || !password) return;
-    setNotice("Signed in. Opening your workbench...");
-    setTimeout(() => navigate("/dashboard"), 700);
+
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      await login({ email: email.trim(), password });
+      navigate(redirectTo, { replace: true });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err.message || "Could not sign in. Please try again.",
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSocialUnavailable = (provider) => {
+    setFeedback({
+      type: "info",
+      text: `${provider} sign-in is not configured on this server. Please use your email and password.`,
+    });
   };
 
   return (
@@ -66,9 +95,16 @@ export default function Login() {
             </p>
           </div>
 
-          {notice && (
-            <div className="mb-6 border-l-2 border-[#1C3D5A] bg-[#F3F0E9] px-4 py-2.5 text-sm text-[#191918]">
-              {notice}
+          {feedback && (
+            <div
+              role="alert"
+              className={`mb-6 border-l-2 px-4 py-2.5 text-sm ${
+                feedback.type === "error"
+                  ? "border-[#9E2A2B] bg-[#F8EFEF] text-[#9E2A2B]"
+                  : "border-[#1C3D5A] bg-[#F3F0E9] text-[#191918]"
+              }`}
+            >
+              {feedback.text}
             </div>
           )}
 
@@ -87,6 +123,7 @@ export default function Login() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
+                autoComplete="email"
                 className="w-full rounded-md border border-[#D5D0C5] bg-white px-3.5 py-2.5 text-sm text-[#191918] placeholder:text-[#9C978D] focus:border-[#1C3D5A] focus:outline-none"
               />
             </div>
@@ -102,7 +139,10 @@ export default function Login() {
                 <button
                   type="button"
                   onClick={() =>
-                    setNotice("Password reset instructions are handled by your account admin.")
+                    setFeedback({
+                      type: "info",
+                      text: "Password reset instructions are handled by your account admin.",
+                    })
                   }
                   className="text-xs text-[#1C3D5A] hover:underline"
                 >
@@ -117,6 +157,7 @@ export default function Login() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
+                  autoComplete="current-password"
                   className="w-full rounded-md border border-[#D5D0C5] bg-white px-3.5 py-2.5 pr-10 text-sm text-[#191918] placeholder:text-[#9C978D] focus:border-[#1C3D5A] focus:outline-none"
                 />
                 <button
@@ -132,9 +173,10 @@ export default function Login() {
 
             <button
               type="submit"
-              className="w-full rounded-md bg-[#1C3D5A] py-2.5 text-sm font-medium text-[#FAF8F4] transition-colors hover:bg-[#152E45]"
+              disabled={submitting}
+              className="w-full rounded-md bg-[#1C3D5A] py-2.5 text-sm font-medium text-[#FAF8F4] transition-colors hover:bg-[#152E45] disabled:opacity-60"
             >
-              Sign in
+              {submitting ? "Signing in..." : "Sign in"}
             </button>
           </form>
 
@@ -149,6 +191,7 @@ export default function Login() {
           <div className="grid grid-cols-3 gap-3">
             <button
               type="button"
+              onClick={() => handleSocialUnavailable("Google")}
               aria-label="Continue with Google"
               className="flex items-center justify-center rounded-md border border-[#D5D0C5] bg-white py-2.5 transition-colors hover:bg-[#F5F2EB]"
             >
@@ -156,6 +199,7 @@ export default function Login() {
             </button>
             <button
               type="button"
+              onClick={() => handleSocialUnavailable("Facebook")}
               aria-label="Continue with Facebook"
               className="flex items-center justify-center rounded-md border border-[#D5D0C5] bg-white py-2.5 transition-colors hover:bg-[#F5F2EB]"
             >
@@ -163,6 +207,7 @@ export default function Login() {
             </button>
             <button
               type="button"
+              onClick={() => handleSocialUnavailable("X")}
               aria-label="Continue with X"
               className="flex items-center justify-center rounded-md border border-[#D5D0C5] bg-white py-2.5 transition-colors hover:bg-[#F5F2EB]"
             >
@@ -182,7 +227,7 @@ export default function Login() {
         </div>
 
         <div className="mx-auto w-full max-w-md text-xs text-[#8A857C]">
-          Protected by standard session security.
+          Protected by HTTP-only session cookies.
         </div>
       </main>
     </div>

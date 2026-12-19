@@ -1,65 +1,59 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { FaPlus, FaSearch } from "react-icons/fa";
+import { FaPlus, FaSearch, FaUserEdit } from "react-icons/fa";
 import Nav from "./Nav.jsx";
-
-const INITIAL_POSTS = [
-  {
-    id: 1,
-    title: "React for beginners: Thinking in Composable UI",
-    category: "Technology",
-    status: "Published",
-    date: "Sep 20, 2026",
-    views: "1,420",
-  },
-  {
-    id: 2,
-    title: "Writing ideas for calmer mornings",
-    category: "Essay",
-    status: "Draft",
-    date: "Sep 18, 2026",
-    views: "—",
-  },
-  {
-    id: 3,
-    title: "Travel journal: Autumn across Kyoto",
-    category: "Culture",
-    status: "Published",
-    date: "Sep 12, 2026",
-    views: "920",
-  },
-  {
-    id: 4,
-    title: "Editorial restraint in modern product interfaces",
-    category: "Design",
-    status: "Published",
-    date: "Sep 04, 2026",
-    views: "2,110",
-  },
-  {
-    id: 5,
-    title: "API rate limiting patterns in Node.js",
-    category: "Backend",
-    status: "Draft",
-    date: "Aug 29, 2026",
-    views: "—",
-  },
-];
+import { dashboardApi, formatDate, postsApi } from "../api.js";
+import { useAuth } from "../context/AuthContext.jsx";
 
 export default function Dashboard() {
-  const [posts, setPosts] = useState(INITIAL_POSTS);
+  const { user: authUser, setUser } = useAuth();
+  const [posts, setPosts] = useState([]);
   const [filterStatus, setFilterStatus] = useState("All");
   const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [busyId, setBusyId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+
+  const loadDashboard = useCallback(
+    async (signal) => {
+      setLoading(true);
+      setError("");
+      try {
+        const data = await dashboardApi.get(undefined, { signal });
+        setPosts(Array.isArray(data?.posts) ? data.posts : []);
+        if (data?.user) {
+          setUser(data.user);
+        }
+      } catch (err) {
+        if (err.name === "AbortError") return;
+        setError(err.message || "Could not load your dashboard.");
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [setUser]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadDashboard(controller.signal);
+    return () => controller.abort();
+  }, [loadDashboard]);
 
   const stats = useMemo(() => {
     const total = posts.length;
-    const published = posts.filter((p) => p.status === "Published").length;
+    const published = posts.filter((p) => p.status === "published").length;
     const drafts = total - published;
+    const totalReads = posts.reduce((sum, p) => sum + Number(p.views || 0), 0);
     return [
       { label: "Total stories", value: total },
       { label: "Published", value: published },
       { label: "Drafts", value: drafts },
-      { label: "30-day reads", value: "4,450" },
+      { label: "Total reads", value: totalReads.toLocaleString() },
     ];
   }, [posts]);
 
@@ -67,31 +61,46 @@ export default function Dashboard() {
     const q = query.trim().toLowerCase();
     return posts.filter((post) => {
       const matchesStatus =
-        filterStatus === "All" || post.status === filterStatus;
+        filterStatus === "All" ||
+        (filterStatus === "Published" && post.status === "published") ||
+        (filterStatus === "Draft" && post.status === "draft");
       const matchesQuery =
         !q ||
         post.title.toLowerCase().includes(q) ||
-        post.category.toLowerCase().includes(q);
+        (post.category || "").toLowerCase().includes(q) ||
+        (post.tags || []).some((t) => t.toLowerCase().includes(q));
       return matchesStatus && matchesQuery;
     });
   }, [posts, filterStatus, query]);
 
-  const toggleStatus = (id) => {
-    setPosts((prev) =>
-      prev.map((post) =>
-        post.id === id
-          ? {
-              ...post,
-              status: post.status === "Published" ? "Draft" : "Published",
-              views: post.status === "Draft" ? "1" : "—",
-            }
-          : post
-      )
-    );
+  const toggleStatus = async (post) => {
+    const nextStatus = post.status === "published" ? "draft" : "published";
+    setBusyId(post.id);
+    setActionError("");
+    try {
+      const data = await postsApi.updateStatus(post.id, nextStatus);
+      setPosts((prev) =>
+        prev.map((item) => (item.id === post.id ? data.post : item))
+      );
+    } catch (err) {
+      setActionError(err.message || "Could not update story status.");
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const handleDelete = (id) => {
-    setPosts((prev) => prev.filter((post) => post.id !== id));
+  const handleDelete = async (id) => {
+    setBusyId(id);
+    setActionError("");
+    try {
+      await postsApi.remove(id);
+      setPosts((prev) => prev.filter((post) => post.id !== id));
+      setConfirmDeleteId(null);
+    } catch (err) {
+      setActionError(err.message || "Could not delete story.");
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -104,19 +113,37 @@ export default function Dashboard() {
           <div>
             <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#7A766E]">
               Author Workbench
+              {authUser?.fullname ? ` · ${authUser.fullname}` : ""}
             </p>
             <h1 className="mt-1 font-serif text-4xl tracking-tight text-[#191918]">
               Your Stories
             </h1>
           </div>
 
-          <Link
-            to="/write"
-            className="inline-flex items-center justify-center gap-2 rounded-md bg-[#1C3D5A] px-4 py-2 text-sm font-medium text-[#FAF8F4] transition-colors hover:bg-[#152E45]"
-          >
-            <FaPlus className="text-[11px]" />
-            New story
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {authUser?.id && (
+              <Link
+                to={`/user/${authUser.id}`}
+                className="inline-flex items-center justify-center rounded-md border border-[#D5D0C5] bg-white px-3.5 py-2 text-sm font-medium text-[#191918] transition-colors hover:bg-[#F5F2EB]"
+              >
+                Public profile
+              </Link>
+            )}
+            <Link
+              to="/profile/edit"
+              className="inline-flex items-center justify-center gap-2 rounded-md border border-[#D5D0C5] bg-white px-3.5 py-2 text-sm font-medium text-[#191918] transition-colors hover:bg-[#F5F2EB]"
+            >
+              <FaUserEdit className="text-xs text-[#63605A]" />
+              Edit profile
+            </Link>
+            <Link
+              to="/write"
+              className="inline-flex items-center justify-center gap-2 rounded-md bg-[#1C3D5A] px-4 py-2 text-sm font-medium text-[#FAF8F4] transition-colors hover:bg-[#152E45]"
+            >
+              <FaPlus className="text-[11px]" />
+              New story
+            </Link>
+          </div>
         </div>
 
         {/* Summary Strip */}
@@ -125,11 +152,27 @@ export default function Dashboard() {
             <div key={stat.label} className="px-5 py-4">
               <p className="text-xs text-[#6B675E]">{stat.label}</p>
               <p className="mt-1 font-serif text-3xl tabular-nums text-[#191918]">
-                {stat.value}
+                {loading ? "—" : stat.value}
               </p>
             </div>
           ))}
         </section>
+
+        {actionError && (
+          <div
+            role="alert"
+            className="mb-6 flex items-center justify-between border-l-2 border-[#9E2A2B] bg-[#F8EFEF] px-4 py-2.5 text-sm text-[#9E2A2B]"
+          >
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError("")}
+              className="text-xs underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {/* Filter & Search Toolbar */}
         <div className="flex flex-col justify-between gap-4 border-b border-[#E3DFD7] sm:flex-row sm:items-center">
@@ -173,13 +216,49 @@ export default function Dashboard() {
         </div>
 
         {/* Stories Table */}
-        {filteredPosts.length === 0 ? (
+        {loading ? (
+          <div className="space-y-3 py-8">
+            <div className="h-12 animate-pulse rounded bg-[#EAE6DD]" />
+            <div className="h-12 animate-pulse rounded bg-[#EAE6DD]" />
+            <div className="h-12 animate-pulse rounded bg-[#EAE6DD]" />
+          </div>
+        ) : error ? (
+          <div className="border-b border-[#E3DFD7] py-14 text-center">
+            <p className="font-serif text-2xl text-[#9E2A2B]">
+              Could not load your stories.
+            </p>
+            <p className="mt-1 text-sm text-[#6B675E]">{error}</p>
+            <button
+              type="button"
+              onClick={() => loadDashboard()}
+              className="mt-4 rounded-md border border-[#D5D0C5] bg-white px-4 py-1.5 text-sm font-medium text-[#191918] hover:bg-[#F5F2EB]"
+            >
+              Try again
+            </button>
+          </div>
+        ) : posts.length === 0 ? (
+          <div className="border-b border-[#E3DFD7] py-14 text-center">
+            <p className="font-serif text-2xl text-[#191918]">
+              You haven&apos;t written any stories yet.
+            </p>
+            <p className="mt-1 text-sm text-[#6B675E]">
+              Start a draft or publish your first essay on Inkwell.
+            </p>
+            <Link
+              to="/write"
+              className="mt-5 inline-flex items-center gap-2 rounded-md bg-[#1C3D5A] px-4 py-2 text-sm font-medium text-[#FAF8F4] hover:bg-[#152E45]"
+            >
+              <FaPlus className="text-[11px]" />
+              Write your first story
+            </Link>
+          </div>
+        ) : filteredPosts.length === 0 ? (
           <div className="border-b border-[#E3DFD7] py-14 text-center">
             <p className="font-serif text-2xl text-[#191918]">
               No stories match your filter.
             </p>
             <p className="mt-1 text-sm text-[#6B675E]">
-              Try clearing your search or writing a new piece.
+              Try clearing your search or switching tabs.
             </p>
           </div>
         ) : (
@@ -202,67 +281,105 @@ export default function Dashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E3DFD7] text-sm">
-                {filteredPosts.map((post) => (
-                  <tr
-                    key={post.id}
-                    className="transition-colors hover:bg-[#F5F2EB]/60"
-                  >
-                    <td className="py-4 pr-4">
-                      <p className="font-medium text-[#191918]">{post.title}</p>
-                      <p className="mt-0.5 text-xs text-[#6B675E] sm:hidden">
-                        {post.category} · {post.date}
-                      </p>
-                    </td>
+                {filteredPosts.map((post) => {
+                  const isPublished = post.status === "published";
+                  const isBusy = busyId === post.id;
+                  const confirming = confirmDeleteId === post.id;
 
-                    <td className="hidden px-4 py-4 text-[#52504A] sm:table-cell">
-                      {post.category}
-                    </td>
-
-                    <td className="px-4 py-4">
-                      <button
-                        type="button"
-                        onClick={() => toggleStatus(post.id)}
-                        title="Click to toggle Published / Draft"
-                        className="inline-flex items-center gap-2 text-xs font-medium text-[#191918] hover:underline"
-                      >
-                        <span
-                          className={`h-2 w-2 rounded-full ${
-                            post.status === "Published"
-                              ? "bg-[#2E6F40]"
-                              : "bg-[#B7791F]"
-                          }`}
-                        />
-                        {post.status}
-                      </button>
-                    </td>
-
-                    <td className="hidden px-4 py-4 font-mono text-xs text-[#6B675E] md:table-cell">
-                      {post.date}
-                    </td>
-
-                    <td className="hidden px-4 py-4 font-mono text-xs tabular-nums text-[#6B675E] md:table-cell">
-                      {post.views}
-                    </td>
-
-                    <td className="py-4 pl-4 text-right">
-                      <div className="inline-flex items-center gap-4 text-xs font-medium">
+                  return (
+                    <tr
+                      key={post.id}
+                      className="transition-colors hover:bg-[#F5F2EB]/60"
+                    >
+                      <td className="py-4 pr-4">
                         <Link
-                          to="/write"
-                          className="text-[#1C3D5A] hover:underline"
+                          to={`/story/${post.id}`}
+                          className="font-medium text-[#191918] hover:text-[#1C3D5A] hover:underline"
                         >
-                          Edit
+                          {post.title}
                         </Link>
+                        <p className="mt-0.5 text-xs text-[#6B675E] sm:hidden">
+                          {post.category} · {formatDate(post.updatedAt || post.createdAt)}
+                        </p>
+                      </td>
+
+                      <td className="hidden px-4 py-4 text-[#52504A] sm:table-cell">
+                        {post.category}
+                      </td>
+
+                      <td className="px-4 py-4">
                         <button
                           type="button"
-                          onClick={() => handleDelete(post.id)}
-                          className="text-[#7A766E] transition-colors hover:text-[#9E2A2B]"
+                          disabled={isBusy}
+                          onClick={() => toggleStatus(post)}
+                          title="Click to toggle Published / Draft"
+                          className="inline-flex items-center gap-2 text-xs font-medium text-[#191918] hover:underline disabled:opacity-50"
                         >
-                          Delete
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              isPublished ? "bg-[#2E6F40]" : "bg-[#B7791F]"
+                            }`}
+                          />
+                          {isPublished ? "Published" : "Draft"}
                         </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+
+                      <td className="hidden px-4 py-4 font-mono text-xs text-[#6B675E] md:table-cell">
+                        {formatDate(post.updatedAt || post.createdAt)}
+                      </td>
+
+                      <td className="hidden px-4 py-4 font-mono text-xs tabular-nums text-[#6B675E] md:table-cell">
+                        {isPublished ? post.views.toLocaleString() : "—"}
+                      </td>
+
+                      <td className="py-4 pl-4 text-right">
+                        {confirming ? (
+                          <div className="inline-flex items-center gap-3 text-xs font-medium">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleDelete(post.id)}
+                              className="text-[#9E2A2B] hover:underline disabled:opacity-50"
+                            >
+                              {isBusy ? "Deleting..." : "Confirm"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="text-[#6B675E] hover:text-[#191918]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-4 text-xs font-medium">
+                            <Link
+                              to={`/story/${post.id}`}
+                              className="text-[#63605A] hover:text-[#191918] hover:underline"
+                            >
+                              View
+                            </Link>
+                            <Link
+                              to={`/write/${post.id}`}
+                              className="text-[#1C3D5A] hover:underline"
+                            >
+                              Edit
+                            </Link>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteId(post.id)}
+                              className="text-[#7A766E] transition-colors hover:text-[#9E2A2B] disabled:opacity-50"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

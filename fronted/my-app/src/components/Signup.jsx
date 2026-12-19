@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { FaArrowLeft, FaEye, FaEyeSlash } from "react-icons/fa";
+import { useAuth } from "../context/AuthContext.jsx";
 
 export default function Signup() {
+  const { user, loading, signup } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [fullName, setFullName] = useState("");
@@ -11,19 +13,46 @@ export default function Signup() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [feedback, setFeedback] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
 
-  const handleSubmit = (e) => {
+  if (!loading && user && !submitting) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (password.length < 8) {
+      setFeedback({
+        type: "error",
+        text: "Password must be at least 8 characters.",
+      });
+      return;
+    }
     if (password !== confirmPassword) {
       setFeedback({ type: "error", text: "Passwords do not match." });
       return;
     }
-    setFeedback({
-      type: "success",
-      text: "Account created. Opening your workbench...",
-    });
-    setTimeout(() => navigate("/dashboard"), 700);
+
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      await signup({
+        fullname: fullName.trim(),
+        username: username.trim(),
+        email: email.trim(),
+        password,
+        confirmPassword,
+      });
+      navigate("/dashboard", { replace: true });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err.message || "Could not create account. Please try again.",
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -76,6 +105,7 @@ export default function Signup() {
 
           {feedback && (
             <div
+              role="alert"
               className={`mb-5 border-l-2 px-4 py-2.5 text-sm ${
                 feedback.type === "error"
                   ? "border-[#9E2A2B] bg-[#F8EFEF] text-[#9E2A2B]"
@@ -102,6 +132,7 @@ export default function Signup() {
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   required
+                  autoComplete="name"
                   className="w-full rounded-md border border-[#D5D0C5] bg-white px-3.5 py-2.5 text-sm text-[#191918] placeholder:text-[#9C978D] focus:border-[#1C3D5A] focus:outline-none"
                 />
               </div>
@@ -120,6 +151,7 @@ export default function Signup() {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   required
+                  autoComplete="username"
                   className="w-full rounded-md border border-[#D5D0C5] bg-white px-3.5 py-2.5 text-sm text-[#191918] placeholder:text-[#9C978D] focus:border-[#1C3D5A] focus:outline-none"
                 />
               </div>
@@ -139,6 +171,7 @@ export default function Signup() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
+                autoComplete="email"
                 className="w-full rounded-md border border-[#D5D0C5] bg-white px-3.5 py-2.5 text-sm text-[#191918] placeholder:text-[#9C978D] focus:border-[#1C3D5A] focus:outline-none"
               />
             </div>
@@ -148,7 +181,7 @@ export default function Signup() {
                 htmlFor="signup-password"
                 className="mb-1.5 block text-xs font-medium text-[#52504A]"
               >
-                Password
+                Password (at least 8 characters)
               </label>
               <div className="relative">
                 <input
@@ -158,6 +191,8 @@ export default function Signup() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
+                  minLength={8}
+                  autoComplete="new-password"
                   className="w-full rounded-md border border-[#D5D0C5] bg-white px-3.5 py-2.5 pr-10 text-sm text-[#191918] placeholder:text-[#9C978D] focus:border-[#1C3D5A] focus:outline-none"
                 />
                 <button
@@ -186,6 +221,8 @@ export default function Signup() {
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   required
+                  minLength={8}
+                  autoComplete="new-password"
                   className="w-full rounded-md border border-[#D5D0C5] bg-white px-3.5 py-2.5 pr-10 text-sm text-[#191918] placeholder:text-[#9C978D] focus:border-[#1C3D5A] focus:outline-none"
                 />
                 <button
@@ -226,9 +263,10 @@ export default function Signup() {
 
             <button
               type="submit"
-              className="w-full rounded-md bg-[#1C3D5A] py-2.5 text-sm font-medium text-[#FAF8F4] transition-colors hover:bg-[#152E45]"
+              disabled={submitting}
+              className="w-full rounded-md bg-[#1C3D5A] py-2.5 text-sm font-medium text-[#FAF8F4] transition-colors hover:bg-[#152E45] disabled:opacity-60"
             >
-              Create account
+              {submitting ? "Creating account..." : "Create account"}
             </button>
           </form>
 

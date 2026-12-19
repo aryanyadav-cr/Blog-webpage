@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { FaBars, FaTimes } from "react-icons/fa";
+import { useAuth } from "../context/AuthContext.jsx";
+import { getAssetUrl } from "../api.js";
 
 const NAV_LINKS = [
   { label: "Front Page", to: "/" },
@@ -9,23 +11,34 @@ const NAV_LINKS = [
 ];
 
 export default function Nav() {
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const { user, loading, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const { pathname } = useLocation();
-
-  useEffect(() => {
-    const cookieValue = document.cookie
-      .split("; ")
-      .find((row) => row.startsWith("token="));
-    setIsLoggedIn(Boolean(cookieValue));
-  }, []);
+  const navigate = useNavigate();
 
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
 
-  const isActive = (to) =>
-    to === "/" ? pathname === "/" : pathname.toLowerCase() === to.toLowerCase();
+  const isActive = (to) => {
+    if (to === "/") return pathname === "/";
+    return pathname.toLowerCase().startsWith(to.toLowerCase());
+  };
+
+  const handleLogout = async () => {
+    setSigningOut(true);
+    try {
+      await logout();
+      setMobileOpen(false);
+      navigate("/");
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
+  const avatarUrl = user?.avatar ? getAssetUrl(user.avatar) : "";
+  const userInitial = user?.fullname ? user.fullname.charAt(0).toUpperCase() : "U";
 
   return (
     <header className="border-b border-[#E3DFD7] bg-[#FAF8F4]">
@@ -74,13 +87,38 @@ export default function Nav() {
         {/* Right: Auth Actions */}
         <div className="flex items-center gap-3">
           <div className="hidden items-center gap-4 sm:flex">
-            {isLoggedIn ? (
-              <Link
-                to="/dashboard"
-                className="text-sm font-medium text-[#1C3D5A] underline-offset-4 hover:underline"
-              >
-                My Studio
-              </Link>
+            {loading ? (
+              <span className="text-xs text-[#8A857C]">...</span>
+            ) : user ? (
+              <>
+                <Link
+                  to="/profile/edit"
+                  className="inline-flex items-center gap-2 text-sm text-[#52504A] transition-colors hover:text-[#191918]"
+                >
+                  {avatarUrl ? (
+                    <img
+                      src={avatarUrl}
+                      alt={user.fullname}
+                      className="h-6 w-6 rounded-full border border-[#D5D0C5] object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#1C3D5A] text-[11px] font-medium text-[#FAF8F4]">
+                      {userInitial}
+                    </span>
+                  )}
+                  <span className="max-w-[140px] truncate font-medium">
+                    {user.fullname}
+                  </span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  disabled={signingOut}
+                  className="rounded-md border border-[#D5D0C5] bg-white px-3 py-1.5 text-xs font-medium text-[#52504A] transition-colors hover:bg-[#F5F2EB] hover:text-[#191918] disabled:opacity-60"
+                >
+                  {signingOut ? "Signing out..." : "Sign out"}
+                </button>
+              </>
             ) : (
               <>
                 <Link
@@ -130,8 +168,35 @@ export default function Nav() {
                 </Link>
               );
             })}
+            {user && (
+              <Link
+                to="/profile/edit"
+                className={`rounded-md px-3 py-2 text-sm transition-colors ${
+                  isActive("/profile")
+                    ? "bg-[#EAE5DB] font-medium text-[#191918]"
+                    : "text-[#575550] hover:bg-[#EAE5DB]/60 hover:text-[#191918]"
+                }`}
+              >
+                Edit profile
+              </Link>
+            )}
           </div>
-          {!isLoggedIn && (
+
+          {user ? (
+            <div className="mt-3 flex items-center justify-between border-t border-[#E3DFD7] pt-3">
+              <span className="truncate text-xs font-medium text-[#52504A]">
+                {user.fullname}
+              </span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                disabled={signingOut}
+                className="rounded-md border border-[#D5D0C5] bg-white px-3 py-1.5 text-xs font-medium text-[#191918] disabled:opacity-60"
+              >
+                {signingOut ? "Signing out..." : "Sign out"}
+              </button>
+            </div>
+          ) : (
             <div className="mt-3 flex gap-2 border-t border-[#E3DFD7] pt-3 sm:hidden">
               <Link
                 to="/login"

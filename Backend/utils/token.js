@@ -1,5 +1,19 @@
 const jwt = require('jsonwebtoken');
-const JWT_SECRET = process.env.JWT_SECRET || 'your_super_secret_key';
+
+function getJwtSecret() {
+  return process.env.JWT_SECRET || 'your_super_secret_key';
+}
+
+function getCookieOptions() {
+  const secure = process.env.COOKIE_SECURE === 'true';
+  return {
+    httpOnly: true,
+    sameSite: secure ? 'none' : 'lax',
+    secure,
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+    path: '/',
+  };
+}
 
 function issueToken(res, user) {
   const token = jwt.sign(
@@ -8,14 +22,17 @@ function issueToken(res, user) {
       email: user.email,
       fullname: user.fullname
     },
-    JWT_SECRET,
+    getJwtSecret(),
     { expiresIn: '7d' }
   );
 
-  res.cookie('token', token, {
-    httpOnly: true,
-    maxAge: 7 * 24 * 60 * 60 * 1000
-  });
+  res.cookie('token', token, getCookieOptions());
+  return token;
 }
 
-module.exports = { issueToken };
+function clearTokenCookie(res) {
+  const { maxAge: _maxAge, ...options } = getCookieOptions();
+  res.clearCookie('token', options);
+}
+
+module.exports = { issueToken, clearTokenCookie, getJwtSecret };
