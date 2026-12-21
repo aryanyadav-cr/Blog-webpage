@@ -4,7 +4,7 @@ const router = express.Router();
 
 const User = require('../models/User');
 const { issueToken } = require('../utils/token');
-
+const passport = require("passport")
 // Signup - GET
 router.get('/signup', (req, res) => {
   res.render('signup', {
@@ -134,7 +134,10 @@ router.post('/login', async (req, res) => {
     });
   }
 });
-
+//Google
+router.get("/google/callback",
+  passport.authentication("google",{})
+)
 // Logout
 router.get('/logout', (req, res) => {
   res.clearCookie('token');
