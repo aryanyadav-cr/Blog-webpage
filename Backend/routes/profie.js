@@ -167,6 +167,14 @@ router.post('/profile/edit/password', isLoggedIn, async (req, res) => {
       });
     }
 
+    if (!user.password) {
+      return res.render('edit-profile', {
+        user,
+        error: 'This account uses Google Sign-In and does not have a password set.',
+        success: null
+      });
+    }
+
     const isMatch = await bcrypt.compare(currentPassword, user.password);
 
     if (!isMatch) {

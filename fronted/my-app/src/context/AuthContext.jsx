@@ -40,6 +40,14 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (credentials) => {
     const data = await authApi.login(credentials);
+    if (!data?.requiresOtp && data?.user) {
+      setUser(data.user);
+    }
+    return data;
+  }, []);
+
+  const verifyLoginOtp = useCallback(async (payload) => {
+    const data = await authApi.verifyLoginOtp(payload);
     setUser(data.user);
     return data.user;
   }, []);
@@ -60,7 +68,16 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, setUser, refreshUser, login, signup, logout }}
+      value={{
+        user,
+        loading,
+        setUser,
+        refreshUser,
+        login,
+        verifyLoginOtp,
+        signup,
+        logout,
+      }}
     >
       {children}
     </AuthContext.Provider>

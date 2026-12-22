@@ -113,6 +113,14 @@ router.post('/login', async (req, res) => {
       });
     }
 
+    if (!user.password) {
+      return res.render('login', {
+        error: 'This account uses Google Sign-In. Please continue with Google.',
+        success: null,
+        formData
+      });
+    }
+
     const isMatch = await bcrypt.compare(password, user.password);
 
     if (!isMatch) {
@@ -134,10 +142,35 @@ router.post('/login', async (req, res) => {
     });
   }
 });
-//Google
-router.get("/google/callback",
-  passport.authentication("google",{})
-)
+// Google OAuth
+function getClientUrl() {
+  return (process.env.CLIENT_URL || process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, '');
+}
+
+router.get('/auth/google', (req, res, next) => {
+  if (!passport._strategy('google')) {
+    return res.redirect(`${getClientUrl()}/login?error=google_not_configured`);
+  }
+  return passport.authenticate('google', {
+    scope: ['profile', 'email'],
+    session: false,
+  })(req, res, next);
+});
+
+router.get('/auth/google/callback', (req, res, next) => {
+  const clientUrl = getClientUrl();
+  if (!passport._strategy('google')) {
+    return res.redirect(`${clientUrl}/login?error=google_not_configured`);
+  }
+  return passport.authenticate('google', { session: false }, (err, user) => {
+    if (err || !user) {
+      if (err) console.error('Google OAuth callback error:', err);
+      return res.redirect(`${clientUrl}/login?error=google_auth_failed`);
+    }
+    issueToken(res, user);
+    return res.redirect(`${clientUrl}/dashboard`);
+  })(req, res, next);
+});
 // Logout
 router.get('/logout', (req, res) => {
   res.clearCookie('token');

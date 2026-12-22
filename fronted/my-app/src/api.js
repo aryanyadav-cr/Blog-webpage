@@ -110,7 +110,11 @@ export const authApi = {
   me: (options) => api.get("/api/auth/me", options),
   signup: (payload) => api.post("/api/auth/signup", payload),
   login: (payload) => api.post("/api/auth/login", payload),
+  verifyLoginOtp: (payload) => api.post("/api/auth/login/verify-otp", payload),
   logout: () => api.post("/api/auth/logout"),
+  forgotPassword: (email) => api.post("/api/auth/forgot-password", { email }),
+  verifyOtp: (payload) => api.post("/api/auth/verify-otp", payload),
+  resetPassword: (payload) => api.post("/api/auth/reset-password", payload),
 };
 
 export const postsApi = {

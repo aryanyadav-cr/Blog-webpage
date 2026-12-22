@@ -1,6 +1,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const bcrypt = require('bcrypt');
+const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 
@@ -11,6 +12,12 @@ const Post = require('../models/Post');
 const upload = require('../config/upload');
 const { requireAuthApi, optionalAuthApi } = require('../middleware/auth');
 const { issueToken, clearTokenCookie } = require('../utils/token');
+const {
+  isMailerConfigured,
+  sendLoginOtpEmail,
+  sendPasswordResetOtpEmail,
+  sendWelcomeEmail,
+} = require('../utils/mailer');
 
 const UPLOAD_DIR = path.resolve(__dirname, '..', 'public', 'uploads');
 
@@ -201,6 +208,9 @@ router.post('/auth/signup', async (req, res) => {
     });
 
     issueToken(res, user);
+    sendWelcomeEmail({ to: user.email, fullname: user.fullname }).catch((err) =>
+      console.warn('Welcome email failed:', err.message)
+    );
     return res.status(201).json({ user: sanitizeUser(user) });
   } catch (err) {
     console.error('POST /api/auth/signup error:', err);
@@ -225,22 +235,292 @@ router.post('/auth/login', async (req, res) => {
       return res.status(401).json({ error: 'No account found with that email.' });
     }
 
+    if (!user.password) {
+      return res.status(401).json({
+        error: 'This account uses Google Sign-In. Please continue with Google.',
+      });
+    }
+
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
       return res.status(401).json({ error: 'Incorrect password.' });
     }
 
-    issueToken(res, user);
-    return res.json({ user: sanitizeUser(user) });
+    const otp = String(crypto.randomInt(100000, 1000000));
+    user.loginOtpHash = hashOtp(otp);
+    user.loginOtpExpires = new Date(Date.now() + OTP_EXPIRY_MS);
+    user.loginOtpAttempts = 0;
+    await user.save();
+
+    if (!isMailerConfigured()) {
+      console.warn('Mailer not configured. Set EMAIL_USER/EMAIL_PASS or SMTP_* in Backend/.env.');
+      if (process.env.NODE_ENV !== 'production') {
+        console.log(`[Dev] Login OTP for ${user.email}: ${otp}`);
+      }
+      return res.json({
+        requiresOtp: true,
+        email: user.email,
+        message: 'A 6-digit verification code has been generated. Check your email (or backend terminal in dev).',
+      });
+    }
+
+    try {
+      await sendLoginOtpEmail({
+        to: user.email,
+        fullname: user.fullname,
+        otp,
+      });
+    } catch (mailErr) {
+      console.error('Failed to send login OTP:', mailErr);
+      user.loginOtpHash = undefined;
+      user.loginOtpExpires = undefined;
+      user.loginOtpAttempts = 0;
+      await user.save();
+      return res.status(500).json({
+        error: 'Could not send OTP email right now. Please try again later.',
+      });
+    }
+
+    return res.json({
+      requiresOtp: true,
+      email: user.email,
+      message: 'A 6-digit verification code has been sent to your email.',
+    });
   } catch (err) {
     console.error('POST /api/auth/login error:', err);
     return res.status(500).json({ error: 'Could not sign in. Please try again.' });
   }
 });
 
+router.post('/auth/login/verify-otp', async (req, res) => {
+  const email = (req.body?.email ?? '').trim().toLowerCase();
+  const otp = String(req.body?.otp ?? '').trim();
+
+  if (!email || !/^\d{6}$/.test(otp)) {
+    return res.status(400).json({ error: 'Please enter the 6-digit OTP.' });
+  }
+
+  try {
+    const user = await User.findOne({ email });
+    if (!user || !user.loginOtpHash || !user.loginOtpExpires) {
+      return res.status(400).json({ error: 'Invalid or expired OTP. Please sign in again.' });
+    }
+
+    if (user.loginOtpExpires.getTime() < Date.now()) {
+      user.loginOtpHash = undefined;
+      user.loginOtpExpires = undefined;
+      user.loginOtpAttempts = 0;
+      await user.save();
+      return res.status(400).json({ error: 'This OTP has expired. Please request a new one.' });
+    }
+
+    if ((user.loginOtpAttempts || 0) >= MAX_OTP_ATTEMPTS) {
+      user.loginOtpHash = undefined;
+      user.loginOtpExpires = undefined;
+      user.loginOtpAttempts = 0;
+      await user.save();
+      return res.status(429).json({
+        error: 'Too many invalid attempts. Please request a new OTP.',
+      });
+    }
+
+    if (!otpMatches(otp, user.loginOtpHash)) {
+      user.loginOtpAttempts = (user.loginOtpAttempts || 0) + 1;
+      await user.save();
+      return res.status(400).json({ error: 'Incorrect OTP. Please try again.' });
+    }
+
+    user.loginOtpHash = undefined;
+    user.loginOtpExpires = undefined;
+    user.loginOtpAttempts = 0;
+    await user.save();
+
+    issueToken(res, user);
+    return res.json({ user: sanitizeUser(user) });
+  } catch (err) {
+    console.error('POST /api/auth/login/verify-otp error:', err);
+    return res.status(500).json({ error: 'Could not verify OTP.' });
+  }
+});
+
 router.post('/auth/logout', (req, res) => {
   clearTokenCookie(res);
   return res.json({ message: 'Signed out.' });
+});
+
+const OTP_EXPIRY_MS = 10 * 60 * 1000;
+const MAX_OTP_ATTEMPTS = 5;
+
+function hashOtp(otp) {
+  return crypto.createHash('sha256').update(String(otp)).digest('hex');
+}
+
+function otpMatches(providedOtp, storedHash) {
+  if (!providedOtp || !storedHash) return false;
+  const providedBuf = Buffer.from(hashOtp(providedOtp), 'hex');
+  const storedBuf = Buffer.from(storedHash, 'hex');
+  if (providedBuf.length !== storedBuf.length) return false;
+  return crypto.timingSafeEqual(providedBuf, storedBuf);
+}
+
+router.post('/auth/forgot-password', async (req, res) => {
+  const email = (req.body?.email ?? '').trim().toLowerCase();
+  if (!email) {
+    return res.status(400).json({ error: 'Please enter your email address.' });
+  }
+
+  const genericMessage =
+    'If an account exists for that email, a 6-digit OTP has been sent.';
+
+  try {
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.json({ message: genericMessage });
+    }
+
+    const otp = String(crypto.randomInt(100000, 1000000));
+    user.resetOtpHash = hashOtp(otp);
+    user.resetOtpExpires = new Date(Date.now() + OTP_EXPIRY_MS);
+    user.resetOtpAttempts = 0;
+    await user.save();
+
+    if (!isMailerConfigured()) {
+      console.warn('Mailer not configured. Set EMAIL_USER/EMAIL_PASS or SMTP_* in Backend/.env.');
+      if (process.env.NODE_ENV !== 'production') {
+        console.log(`[Dev] Password reset OTP for ${user.email}: ${otp}`);
+      }
+      return res.json({ message: genericMessage });
+    }
+
+    try {
+      await sendPasswordResetOtpEmail({
+        to: user.email,
+        fullname: user.fullname,
+        otp,
+      });
+    } catch (mailErr) {
+      console.error('Failed to send password reset OTP:', mailErr);
+      user.resetOtpHash = undefined;
+      user.resetOtpExpires = undefined;
+      user.resetOtpAttempts = 0;
+      await user.save();
+      return res.status(500).json({
+        error: 'Could not send OTP email right now. Please try again later.',
+      });
+    }
+
+    return res.json({ message: genericMessage });
+  } catch (err) {
+    console.error('POST /api/auth/forgot-password error:', err);
+    return res.status(500).json({ error: 'Could not process OTP request.' });
+  }
+});
+
+router.post('/auth/verify-otp', async (req, res) => {
+  const email = (req.body?.email ?? '').trim().toLowerCase();
+  const otp = String(req.body?.otp ?? '').trim();
+
+  if (!email || !/^\d{6}$/.test(otp)) {
+    return res.status(400).json({ error: 'Please enter your email and the 6-digit OTP.' });
+  }
+
+  try {
+    const user = await User.findOne({ email });
+    if (!user || !user.resetOtpHash || !user.resetOtpExpires) {
+      return res.status(400).json({ error: 'Invalid or expired OTP.' });
+    }
+
+    if (user.resetOtpExpires.getTime() < Date.now()) {
+      user.resetOtpHash = undefined;
+      user.resetOtpExpires = undefined;
+      user.resetOtpAttempts = 0;
+      await user.save();
+      return res.status(400).json({ error: 'This OTP has expired. Please request a new one.' });
+    }
+
+    if ((user.resetOtpAttempts || 0) >= MAX_OTP_ATTEMPTS) {
+      user.resetOtpHash = undefined;
+      user.resetOtpExpires = undefined;
+      user.resetOtpAttempts = 0;
+      await user.save();
+      return res.status(429).json({
+        error: 'Too many invalid attempts. Please request a new OTP.',
+      });
+    }
+
+    if (!otpMatches(otp, user.resetOtpHash)) {
+      user.resetOtpAttempts = (user.resetOtpAttempts || 0) + 1;
+      await user.save();
+      return res.status(400).json({ error: 'Incorrect OTP. Please try again.' });
+    }
+
+    return res.json({ message: 'OTP verified.' });
+  } catch (err) {
+    console.error('POST /api/auth/verify-otp error:', err);
+    return res.status(500).json({ error: 'Could not verify OTP.' });
+  }
+});
+
+router.post('/auth/reset-password', async (req, res) => {
+  const email = (req.body?.email ?? '').trim().toLowerCase();
+  const otp = String(req.body?.otp ?? '').trim();
+  const password = req.body?.password ?? '';
+  const confirmPassword =
+    req.body?.confirmPassword ?? req.body?.confirmpassword ?? '';
+
+  if (!email || !/^\d{6}$/.test(otp) || !password || !confirmPassword) {
+    return res.status(400).json({ error: 'Please fill in all required fields.' });
+  }
+
+  if (password.length < 8) {
+    return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+  }
+
+  if (password !== confirmPassword) {
+    return res.status(400).json({ error: 'Passwords do not match.' });
+  }
+
+  try {
+    const user = await User.findOne({ email });
+    if (!user || !user.resetOtpHash || !user.resetOtpExpires) {
+      return res.status(400).json({ error: 'Invalid or expired OTP.' });
+    }
+
+    if (user.resetOtpExpires.getTime() < Date.now()) {
+      user.resetOtpHash = undefined;
+      user.resetOtpExpires = undefined;
+      user.resetOtpAttempts = 0;
+      await user.save();
+      return res.status(400).json({ error: 'This OTP has expired. Please request a new one.' });
+    }
+
+    if ((user.resetOtpAttempts || 0) >= MAX_OTP_ATTEMPTS) {
+      user.resetOtpHash = undefined;
+      user.resetOtpExpires = undefined;
+      user.resetOtpAttempts = 0;
+      await user.save();
+      return res.status(429).json({
+        error: 'Too many invalid attempts. Please request a new OTP.',
+      });
+    }
+
+    if (!otpMatches(otp, user.resetOtpHash)) {
+      user.resetOtpAttempts = (user.resetOtpAttempts || 0) + 1;
+      await user.save();
+      return res.status(400).json({ error: 'Incorrect OTP. Please try again.' });
+    }
+
+    user.password = await bcrypt.hash(password, 10);
+    user.resetOtpHash = undefined;
+    user.resetOtpExpires = undefined;
+    user.resetOtpAttempts = 0;
+    await user.save();
+
+    return res.json({ message: 'Password updated successfully. You can now sign in.' });
+  } catch (err) {
+    console.error('POST /api/auth/reset-password error:', err);
+    return res.status(500).json({ error: 'Could not reset password.' });
+  }
 });
 
 // ---------- Public Posts ----------
@@ -723,6 +1003,12 @@ router.put('/profile/password', requireAuthApi, async (req, res) => {
     if (!user) {
       clearTokenCookie(res);
       return res.status(401).json({ error: 'Session expired. Please sign in again.' });
+    }
+
+    if (!user.password) {
+      return res.status(400).json({
+        error: 'This account uses Google Sign-In and does not have a password set.',
+      });
     }
 
     const isMatch = await bcrypt.compare(currentPassword, user.password);

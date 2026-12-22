@@ -14,7 +14,8 @@ const authRoutes = require("./routes/auth.js");
 const postRoutes = require("./routes/posts.js");
 const profileRoutes = require("./routes/profie.js");
 const apiRoutes = require("./routes/api.js");
-
+const passport = require("passport");
+require("./config/passport");
 // ---------- CORS ----------
 // Origins allowed to call this API (React dev server + preview + production domain)
 const allowedOrigins = [
@@ -22,7 +23,11 @@ const allowedOrigins = [
   "http://127.0.0.1:5173",
   "http://localhost:4173",
   "http://127.0.0.1:4173",
+  `http://localhost:${process.env.PORT || 5000}`,
+  `http://127.0.0.1:${process.env.PORT || 5000}`,
   process.env.FRONTEND_URL, // e.g. https://your-frontend-domain.com
+  process.env.CLIENT_URL,
+  process.env.BACKEND_URL,
 ].filter(Boolean);
 
 const corsOptions = {
@@ -42,7 +47,7 @@ const corsOptions = {
 
 // Note: Express 5 rejects bare "*" in app.options("*", ...); cors() middleware already handles preflight OPTIONS.
 app.use(cors(corsOptions));
-
+app.use(passport.initialize());
 // ---------- Middleware ----------
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
