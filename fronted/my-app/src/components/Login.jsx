@@ -264,9 +264,9 @@ export default function Login() {
           </div>}
 
           {!otpRequired && <div className="grid grid gap-3">
-            <a href="http://localhost:5000/auth/google"
-              className="flex items-center justify-center rounded-md border border-[#D5D0C5] bg-white py-2.5 transition-colors hover:bg-[#F5F2EB]"
-            >
+            <a href={`${import.meta.env.VITE_API_URL || "http://localhost:5000"}/auth/google`}
+  className="flex items-center justify-center rounded-md border border-[#D5D0C5] bg-white py-2.5 transition-colors hover:bg-[#F5F2EB]"
+>
 
               <button
                 type="button"
